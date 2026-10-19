@@ -490,7 +490,7 @@
                             </StackPanel>
                         </Expander>
 
-                        <Grid>
+                        <Grid x:Name="GridNavProduction">
                             <Expander x:Name="ExpanderProduction" Header="현장 인수인계" Tag="{StaticResource IconHandoverColor}" Style="{StaticResource SidebarExpanderStyle}" Expanded="ExpanderProduction_Expanded">
                                 <StackPanel>
                                     <Button x:Name="BtnNavHandover" Content="인수인계 현황" Style="{StaticResource ErpSubButtonStyle}" Click="OpenHandover"/>

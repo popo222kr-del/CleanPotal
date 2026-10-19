@@ -267,7 +267,20 @@ namespace CleanPotal
             if (BtnNavEduDashboard != null) BtnNavEduDashboard.Visibility = canViewEdu ? Visibility.Visible : Visibility.Collapsed;
             // 개인별 업무 분장표: 편집 권한자 + 임원(열람)
             if (BtnNavWorkAssignment != null) BtnNavWorkAssignment.Visibility = (canEditEdu || IsExecutive()) ? Visibility.Visible : Visibility.Collapsed;
+
+            // 웹 이관 완료: 마스터 외 사용자는 업무 파일 통합 관리 · 개인 메모장 · 기타만 사용.
+            // 위 개별 규칙보다 뒤에 두어 항상 우선 적용되게 한다.
+            if (IsWebMigratedUser)
+            {
+                ExpanderStatusBoard.Visibility = Visibility.Collapsed;
+                GridNavProduction.Visibility = Visibility.Collapsed;   // 현장 인수인계 + 알림 배지
+                ExpanderFieldInspection.Visibility = Visibility.Collapsed;
+                ExpanderOffice.Visibility = Visibility.Collapsed;
+                BtnNavTeamSchedule.Visibility = Visibility.Collapsed;  // 일정관리는 개인 메모장만 남김
+            }
         }
+
+        private static bool IsWebMigratedUser => !SessionManager.IsMasterAdmin;
 
         // 임원 판별은 SessionManager.IsExecutive 단일 소스 사용
         private static bool IsExecutive() => SessionManager.IsExecutive;
@@ -322,7 +335,14 @@ namespace CleanPotal
         }
 
         private void ExpanderStatusBoard_Expanded(object sender, RoutedEventArgs e) { OpenSidebar(); if (!_isUpdatingNav && _currentViewName != "MaterialLogistics" && _currentViewName != "ProductionBoard" && _currentViewName != "DongtanLogistics") OpenMaterialLogistics_Click(sender, e); }
-        private void ExpanderAttendance_Expanded(object sender, RoutedEventArgs e) { OpenSidebar(); if (!_isUpdatingNav && _currentViewName != "TeamSchedule") OpenTeamSchedule(sender, e); }
+        private void ExpanderAttendance_Expanded(object sender, RoutedEventArgs e)
+        {
+            OpenSidebar();
+            if (_isUpdatingNav) return;
+            // 웹 이관 사용자에게는 세정팀 일정 달력이 숨겨져 있으므로 개인 메모장으로 연다.
+            if (IsWebMigratedUser) { if (_currentViewName != "PersonalMemo") OpenPersonalMemo_Click(sender, e); }
+            else if (_currentViewName != "TeamSchedule") OpenTeamSchedule(sender, e);
+        }
         private void ExpanderProduction_Expanded(object sender, RoutedEventArgs e) { OpenSidebar(); if (!_isUpdatingNav && _currentViewName != "Handover" && _currentViewName != "WeeklyHandover" && _currentViewName != "PersonalTask" && _currentViewName != "ProdReq" && _currentViewName != "Schedule") OpenHandover(sender, e); }
         private void ExpanderOffice_Expanded(object sender, RoutedEventArgs e) { OpenSidebar(); if (!_isUpdatingNav && _currentViewName != "Quotation" && _currentViewName != "WeeklyReport" && _currentViewName != "PersonalTask" && _currentViewName != "EduDashboard" && _currentViewName != "WorkAssignment" && _currentViewName != "BrokenMgmt") OpenQuotation_Click(sender, e); }
         private void ExpanderEtc_Expanded(object sender, RoutedEventArgs e) { OpenSidebar(); if (!_isUpdatingNav && _currentViewName != "Report" && _currentViewName != "DispatchCert" && _currentViewName != "DocSearch" && _currentViewName != "WfConverter") OpenReport_Click(sender, e); }
