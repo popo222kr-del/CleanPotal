@@ -163,7 +163,7 @@ namespace CleanPotal
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "지원 문서 (*.xlsx;*.pdf;*.txt)|*.xlsx;*.pdf;*.txt",
+                Filter = "지원 문서 (*.xlsx;*.pptx;*.pdf;*.txt)|*.xlsx;*.pptx;*.pdf;*.txt",
                 Multiselect = true
             };
             if (dlg.ShowDialog() != true) return;
@@ -292,6 +292,8 @@ namespace CleanPotal
                     return ExtractTextFromXlsx(path);
                 case "pdf":
                     return ExtractTextFromPdf(path);
+                case "pptx":
+                    return ExtractTextFromPptx(path);
                 default:
                     throw new NotSupportedException($"지원하지 않는 파일 형식입니다: {ext}");
             }
@@ -317,6 +319,48 @@ namespace CleanPotal
                 sb.AppendLine();
             }
             return sb.ToString();
+        }
+
+        // 슬라이드 순서대로 본문(텍스트 상자·표·그룹 도형)과 슬라이드 노트의 글자를 추출한다.
+        // 차트·SmartArt 안의 글자는 별도 파트에 있어 포함되지 않는다.
+        private static string ExtractTextFromPptx(string path)
+        {
+            var sb = new StringBuilder();
+            using var doc = DocumentFormat.OpenXml.Packaging.PresentationDocument.Open(path, false);
+            var presPart = doc.PresentationPart;
+            var slideIds = presPart?.Presentation?.SlideIdList?.Elements<DocumentFormat.OpenXml.Presentation.SlideId>();
+            if (presPart == null || slideIds == null) return "";
+
+            int no = 0;
+            foreach (var sid in slideIds)
+            {
+                no++;
+                string? relId = sid.RelationshipId?.Value;
+                if (string.IsNullOrEmpty(relId)) continue;
+                if (presPart.GetPartById(relId) is not DocumentFormat.OpenXml.Packaging.SlidePart slidePart) continue;
+
+                sb.AppendLine($"[슬라이드 {no}]");
+                AppendDrawingParagraphs(sb, slidePart.Slide);
+                var notes = slidePart.NotesSlidePart?.NotesSlide;
+                if (notes != null)
+                {
+                    var notesText = new StringBuilder();
+                    AppendDrawingParagraphs(notesText, notes);
+                    if (notesText.Length > 0) { sb.AppendLine("[노트]"); sb.Append(notesText); }
+                }
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        private static void AppendDrawingParagraphs(StringBuilder sb, DocumentFormat.OpenXml.OpenXmlElement? root)
+        {
+            if (root == null) return;
+            foreach (var p in root.Descendants<DocumentFormat.OpenXml.Drawing.Paragraph>())
+            {
+                string line = string.Concat(p.Descendants<DocumentFormat.OpenXml.Drawing.Text>().Select(t => t.Text));
+                if (!string.IsNullOrWhiteSpace(line)) sb.AppendLine(line);
+            }
         }
 
         private static string ExtractTextFromPdf(string path)
