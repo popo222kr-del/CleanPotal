@@ -475,33 +475,36 @@ namespace CleanPotal
         {
             try
             {
-                using var wb = new XLWorkbook(filePath);
-                var ws = wb.Worksheet(1);
-
-                foreach (var row in ws.RowsUsed())
+                var changes = new Dictionary<(int Row, int Column), string>();
+                using (var wb = new XLWorkbook(filePath))
                 {
-                    for (int c = 1; c <= 20; c++)
+                    var ws = wb.Worksheet(1);
+
+                    foreach (var row in ws.RowsUsed())
                     {
-                        string cellText = row.Cell(c).Value.ToString().Replace(" ", "");
-
-                        if (cellText.Contains("Customer")) row.Cell("D").Value = item.CompanyName;
-                        if (cellText.Contains("품목코드")) row.Cell("D").Value = item.ItemCode;
-                        if (cellText.Contains("PartName")) row.Cell("D").Value = item.PartName;
-                        if (cellText.Contains("제품상태")) row.Cell("L").Value = item.ProductStatus;
-                        if (cellText.Contains("Process")) row.Cell("L").Value = item.ProcessName;
-                        if (cellText.Contains("Remark")) row.Cell("D").Value = $"{groupQty} EA";
-
-                        if (cellText.Contains("Weight(g)") || cellText.Contains("Particle"))
+                        for (int c = 1; c <= 20; c++)
                         {
-                            int startRow = row.RowNumber();
-                            for (int i = 0; i < groupQty; i++)
+                            string cellText = row.Cell(c).Value.ToString().Replace(" ", "");
+
+                            if (cellText.Contains("Customer")) SetReportCell(row.Cell("D"), item.CompanyName, changes);
+                            if (cellText.Contains("품목코드")) SetReportCell(row.Cell("D"), item.ItemCode, changes);
+                            if (cellText.Contains("PartName")) SetReportCell(row.Cell("D"), item.PartName, changes);
+                            if (cellText.Contains("제품상태")) SetReportCell(row.Cell("L"), item.ProductStatus, changes);
+                            if (cellText.Contains("Process")) SetReportCell(row.Cell("L"), item.ProcessName, changes);
+                            if (cellText.Contains("Remark")) SetReportCell(row.Cell("D"), $"{groupQty} EA", changes);
+
+                            if (cellText.Contains("Weight(g)") || cellText.Contains("Particle"))
                             {
-                                ws.Cell(startRow + i, "C").Value = $"{item.ItemCode}-{startSN + i}";
+                                int startRow = row.RowNumber();
+                                for (int i = 0; i < groupQty; i++)
+                                {
+                                    SetReportCell(ws.Cell(startRow + i, "C"), $"{item.ItemCode}-{startSN + i}", changes);
+                                }
                             }
                         }
                     }
                 }
-                wb.Save();
+                SaveReportCellsPreservingDrawings(filePath, changes);
             }
             catch { }
         }
@@ -510,25 +513,119 @@ namespace CleanPotal
         {
             try
             {
-                using var wb = new XLWorkbook(filePath);
-                var ws = wb.Worksheet(1);
-
-                foreach (var row in ws.RowsUsed())
+                var changes = new Dictionary<(int Row, int Column), string>();
+                using (var wb = new XLWorkbook(filePath))
                 {
-                    for (int c = 1; c <= 20; c++)
-                    {
-                        string cellText = row.Cell(c).Value.ToString().Replace(" ", "");
+                    var ws = wb.Worksheet(1);
 
-                        if (cellText.Contains("Customer")) row.Cell("D").Value = item.CompanyName;
-                        if (cellText.Contains("품목코드")) row.Cell("D").Value = item.ItemCode;
-                        if (cellText.Contains("PartName")) row.Cell("D").Value = item.PartName;
-                        if (cellText.Contains("제품상태")) row.Cell("L").Value = item.ProductStatus;
-                        if (cellText.Contains("Process")) row.Cell("L").Value = item.ProcessName;
+                    foreach (var row in ws.RowsUsed())
+                    {
+                        for (int c = 1; c <= 20; c++)
+                        {
+                            string cellText = row.Cell(c).Value.ToString().Replace(" ", "");
+
+                            if (cellText.Contains("Customer")) SetReportCell(row.Cell("D"), item.CompanyName, changes);
+                            if (cellText.Contains("품목코드")) SetReportCell(row.Cell("D"), item.ItemCode, changes);
+                            if (cellText.Contains("PartName")) SetReportCell(row.Cell("D"), item.PartName, changes);
+                            if (cellText.Contains("제품상태")) SetReportCell(row.Cell("L"), item.ProductStatus, changes);
+                            if (cellText.Contains("Process")) SetReportCell(row.Cell("L"), item.ProcessName, changes);
+                        }
                     }
                 }
-                wb.Save();
+                SaveReportCellsPreservingDrawings(filePath, changes);
             }
             catch { }
         }
+
+        // ClosedXML is used only in memory for the existing mapping logic.
+        // Write the changed cells directly to the copied package, without rewriting drawings.
+        private static void SetReportCell(IXLCell cell, string value,
+            Dictionary<(int Row, int Column), string> changes)
+        {
+            cell.Value = value;
+            changes[(cell.Address.RowNumber, cell.Address.ColumnNumber)] = value;
+        }
+
+        private static void SaveReportCellsPreservingDrawings(string filePath,
+            Dictionary<(int Row, int Column), string> changes)
+        {
+            using var document = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(filePath, true);
+            var workbookPart = document.WorkbookPart
+                ?? throw new InvalidDataException("Workbook part not found.");
+            var firstSheet = workbookPart.Workbook.Sheets!
+                .Elements<DocumentFormat.OpenXml.Spreadsheet.Sheet>().First();
+            var worksheetPart = (DocumentFormat.OpenXml.Packaging.WorksheetPart)
+                workbookPart.GetPartById(firstSheet.Id!.Value!);
+            var sheetData = worksheetPart.Worksheet.GetFirstChild<DocumentFormat.OpenXml.Spreadsheet.SheetData>()
+                ?? throw new InvalidDataException("Sheet data not found.");
+
+            foreach (var change in changes.OrderBy(x => x.Key.Row).ThenBy(x => x.Key.Column))
+            {
+                uint rowNumber = (uint)change.Key.Row;
+                int columnNumber = change.Key.Column;
+                var row = sheetData.Elements<DocumentFormat.OpenXml.Spreadsheet.Row>()
+                    .FirstOrDefault(r => r.RowIndex?.Value == rowNumber);
+                if (row == null)
+                {
+                    row = new DocumentFormat.OpenXml.Spreadsheet.Row { RowIndex = rowNumber };
+                    var nextRow = sheetData.Elements<DocumentFormat.OpenXml.Spreadsheet.Row>()
+                        .FirstOrDefault(r => r.RowIndex != null && r.RowIndex.Value > rowNumber);
+                    if (nextRow == null) sheetData.AppendChild(row);
+                    else sheetData.InsertBefore(row, nextRow);
+                }
+
+                string address = ReportColumnName(columnNumber) + rowNumber.ToString(CultureInfo.InvariantCulture);
+                var cell = row.Elements<DocumentFormat.OpenXml.Spreadsheet.Cell>()
+                    .FirstOrDefault(c => string.Equals(c.CellReference?.Value, address, StringComparison.OrdinalIgnoreCase));
+                if (cell == null)
+                {
+                    cell = new DocumentFormat.OpenXml.Spreadsheet.Cell { CellReference = address };
+                    var nextCell = row.Elements<DocumentFormat.OpenXml.Spreadsheet.Cell>()
+                        .FirstOrDefault(c => ReportColumnNumber(c.CellReference?.Value) > columnNumber);
+                    if (nextCell == null) row.AppendChild(cell);
+                    else row.InsertBefore(cell, nextCell);
+                }
+
+                // Preserve StyleIndex and other cell attributes; change only the value representation.
+                cell.RemoveAllChildren<DocumentFormat.OpenXml.Spreadsheet.CellFormula>();
+                cell.RemoveAllChildren<DocumentFormat.OpenXml.Spreadsheet.CellValue>();
+                cell.RemoveAllChildren<DocumentFormat.OpenXml.Spreadsheet.InlineString>();
+                cell.DataType = DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString;
+                cell.InlineString = new DocumentFormat.OpenXml.Spreadsheet.InlineString(
+                    new DocumentFormat.OpenXml.Spreadsheet.Text(change.Value ?? string.Empty)
+                    { Space = DocumentFormat.OpenXml.SpaceProcessingModeValues.Preserve });
+            }
+
+            worksheetPart.Worksheet.Save();
+
+            // A copied .xltx must have workbook content type when its output extension is .xlsx.
+            if (document.DocumentType == DocumentFormat.OpenXml.SpreadsheetDocumentType.Template)
+                document.ChangeDocumentType(DocumentFormat.OpenXml.SpreadsheetDocumentType.Workbook);
+        }
+
+        private static string ReportColumnName(int column)
+        {
+            string name = "";
+            while (column > 0)
+            {
+                column--;
+                name = (char)('A' + column % 26) + name;
+                column /= 26;
+            }
+            return name;
+        }
+
+        private static int ReportColumnNumber(string? address)
+        {
+            int column = 0;
+            foreach (char ch in address ?? "")
+            {
+                char c = char.ToUpperInvariant(ch);
+                if (c < 'A' || c > 'Z') break;
+                column = column * 26 + c - 'A' + 1;
+            }
+            return column;
+        }
+
     }
 }
